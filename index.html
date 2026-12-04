@@ -1,0 +1,1519 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>落葉掃除・雪かき（なぞり消し）</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    /* 高齢者にも読みやすいフォント設定と全体レイアウト */
+    @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@500;700;900&display=swap');
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    body {
+      font-family: 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Yu Gothic', sans-serif;
+      background-color: #f7f3eb;
+      color: #2c241d;
+      margin: 0;
+      padding: 0;
+      overflow: hidden;
+      height: 100dvh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* キャンバス操作時のブラウザスクロール・戻るスワイプ防止 */
+    #game-canvas-container {
+      touch-action: none;
+      position: relative;
+      flex: 1;
+      width: 100%;
+      max-width: 720px;
+      margin: 0 auto;
+      border-radius: 20px;
+      overflow: hidden;
+      box-shadow: 0 8px 24px rgba(44, 36, 29, 0.18);
+      border: 4px solid #d6cbb8;
+      background-color: #fff;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+    }
+
+    /* 押し心地のある大きな立体ボタン */
+    .btn-senior {
+      transition: transform 0.1s ease, box-shadow 0.1s ease, background-color 0.15s ease;
+      box-shadow: 0 4px 0 rgba(0, 0, 0, 0.2);
+    }
+    .btn-senior:active {
+      transform: translateY(3px);
+      box-shadow: 0 1px 0 rgba(0, 0, 0, 0.2);
+    }
+
+    /* クリア祝福ポップアップのアニメーション */
+    @keyframes popIn {
+      0% { transform: scale(0.8); opacity: 0; }
+      70% { transform: scale(1.04); opacity: 1; }
+      100% { transform: scale(1); opacity: 1; }
+    }
+    .animate-pop-in {
+      animation: popIn 0.45s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+
+    /* 優しい脈動アニメーション（操作ガイド用） */
+    @keyframes gentlePulse {
+      0%, 100% { transform: scale(1); }
+      50% { transform: scale(1.05); }
+    }
+    .animate-gentle-pulse {
+      animation: gentlePulse 2.2s infinite ease-in-out;
+    }
+  </style>
+</head>
+<body class="p-2 sm:p-4 select-none">
+
+  <!-- 上部ヘッダー：タイトルと音声ボタン・モード切替 -->
+  <header class="w-full max-w-[720px] mx-auto mb-2 flex flex-col gap-2">
+    <div class="flex items-center justify-between gap-2">
+      <!-- モード切替タブ -->
+      <div class="flex flex-1 gap-2 bg-[#e8dfd1] p-1.5 rounded-2xl border-2 border-[#d1c4b0]">
+        <button id="btn-mode-leaves" onclick="switchMode('leaves')"
+          class="btn-senior flex-1 py-2.5 px-2 rounded-xl font-black text-base sm:text-xl flex items-center justify-center gap-1.5 bg-[#d9532f] text-white">
+          <span class="text-2xl">🍂</span>
+          <span>落葉掃除</span>
+        </button>
+        <button id="btn-mode-snow" onclick="switchMode('snow')"
+          class="btn-senior flex-1 py-2.5 px-2 rounded-xl font-black text-base sm:text-xl flex items-center justify-center gap-1.5 bg-white text-[#3a4a5e]">
+          <span class="text-2xl">❄️</span>
+          <span>雪かき</span>
+        </button>
+      </div>
+
+      <!-- 音声 ON/OFF ボタン -->
+      <button id="btn-sound" onclick="toggleSound()" aria-label="音声切り替え"
+        class="btn-senior py-2.5 px-3.5 rounded-2xl font-bold text-base sm:text-lg bg-white border-2 border-[#c7b9a5] text-[#2c241d] flex flex-col items-center justify-center min-w-[76px]">
+        <span id="sound-icon" class="text-xl leading-none">🔊</span>
+        <span id="sound-label" class="text-xs sm:text-sm font-bold mt-0.5">音あり</span>
+      </button>
+    </div>
+
+    <!-- おそうじ進捗ゲージ＆絵のタイトル -->
+    <div class="bg-white rounded-2xl px-4 py-2.5 border-2 border-[#d6cbb8] shadow-sm">
+      <div class="flex items-center justify-between mb-1.5">
+        <span id="art-title-badge" class="text-sm sm:text-base font-bold px-2.5 py-0.5 rounded-lg bg-[#f3ece0] text-[#5c4938]">
+          🍁 日本庭園の錦鯉
+        </span>
+        <div class="text-right">
+          <span class="text-base sm:text-lg font-bold text-[#5c4938]">おそうじ率：</span>
+          <span id="progress-text" class="text-2xl sm:text-3xl font-black text-[#c94a28]">0%</span>
+          <span id="target-text" class="text-xs sm:text-sm font-bold text-[#7a6855] ml-1">(目標 85%)</span>
+        </div>
+      </div>
+      <!-- プログレスバー -->
+      <div class="w-full h-5 bg-[#eae2d3] rounded-full overflow-hidden border border-[#d1c4b0] p-0.5">
+        <div id="progress-bar" class="h-full rounded-full transition-all duration-150 bg-gradient-to-r from-[#e67e22] to-[#d9532f]" style="width: 0%;"></div>
+      </div>
+    </div>
+  </header>
+
+  <!-- メインゲームキャンバス領域 -->
+  <main id="game-canvas-container">
+    <!-- 背景アート用キャンバス（最背面） -->
+    <canvas id="bg-canvas"></canvas>
+    <!-- 落ち葉・雪のカバー用キャンバス（中間） -->
+    <canvas id="cover-canvas" class="absolute inset-0"></canvas>
+    <!-- パーティクル（舞い散る葉・雪・紙吹雪）＆カーソル演出用キャンバス（最前面） -->
+    <canvas id="fx-canvas" class="absolute inset-0 pointer-events-none"></canvas>
+
+    <!-- スタート直後の優しい操作ガイド（指でなぞると自動で消える） -->
+    <div id="guide-overlay" class="absolute inset-0 pointer-events-none flex items-center justify-center p-4 transition-opacity duration-500">
+      <div class="bg-white/95 border-4 border-[#d9532f] rounded-3xl px-6 py-5 shadow-xl text-center max-w-xs animate-gentle-pulse">
+        <div id="guide-emoji" class="text-5xl mb-2">🧹</div>
+        <p id="guide-text" class="text-xl sm:text-2xl font-black text-[#2c241d] leading-snug">
+          ゆびで 画面を<br>やさしく なぞってね！
+        </p>
+      </div>
+    </div>
+
+    <!-- クリア祝福オーバーレイ -->
+    <div id="clear-overlay" class="hidden absolute inset-0 bg-black/25 backdrop-blur-[1px] flex flex-col justify-end p-4 sm:p-6">
+      <div class="bg-white/95 border-4 border-[#e69d24] rounded-3xl p-5 sm:p-6 shadow-2xl text-center animate-pop-in max-w-md mx-auto w-full">
+        <div class="text-4xl sm:text-5xl mb-1">🎉 ✨ 🌸</div>
+        <h2 class="text-2xl sm:text-3xl font-black text-[#c94a28] mb-1">
+          きれいになりました！
+        </h2>
+        <p id="clear-art-name" class="text-lg sm:text-xl font-bold text-[#4a3b2c] mb-4">
+          「日本庭園の錦鯉」が完成しました
+        </p>
+        <div class="flex gap-3">
+          <button onclick="resetCurrentStage()"
+            class="btn-senior flex-1 py-3.5 px-3 rounded-2xl font-black text-lg sm:text-xl bg-[#f0e8da] text-[#4a3b2c] border-2 border-[#cbbba4]">
+            🔄 もういちど
+          </button>
+          <button onclick="nextStage()"
+            class="btn-senior flex-[1.4] py-3.5 px-4 rounded-2xl font-black text-lg sm:text-xl bg-[#2e8b57] text-white border-2 border-[#236b43]">
+            次のおそうじへ ➔
+          </button>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- 下部コントロールバー：ブラシサイズ（難易度）＆ リセット・次の絵ボタン -->
+  <footer class="w-full max-w-[720px] mx-auto mt-2 flex flex-col gap-2">
+    <!-- ブラシ太さ（難易度）選択 -->
+    <div class="bg-white rounded-2xl p-2 border-2 border-[#d6cbb8] flex items-center justify-between gap-1.5">
+      <span id="tool-label" class="text-sm sm:text-base font-black text-[#5c4938] pl-1.5 whitespace-nowrap">
+        🧹 ほうき：
+      </span>
+      <div class="flex flex-1 gap-1.5">
+        <button id="btn-diff-easy" onclick="setDifficulty('easy')"
+          class="btn-senior flex-1 py-2 px-1 rounded-xl font-black text-sm sm:text-base bg-[#e67e22] text-white">
+          おおきい<span class="block text-[11px] sm:text-xs font-bold opacity-90">やさしい</span>
+        </button>
+        <button id="btn-diff-normal" onclick="setDifficulty('normal')"
+          class="btn-senior flex-1 py-2 px-1 rounded-xl font-black text-sm sm:text-base bg-[#f3ece0] text-[#4a3b2c]">
+          ふつう<span class="block text-[11px] sm:text-xs font-bold opacity-80">標準</span>
+        </button>
+        <button id="btn-diff-hard" onclick="setDifficulty('hard')"
+          class="btn-senior flex-1 py-2 px-1 rounded-xl font-black text-sm sm:text-base bg-[#f3ece0] text-[#4a3b2c]">
+          こまかい<span class="block text-[11px] sm:text-xs font-bold opacity-80">じっくり</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- サブ操作ボタン（やり直し・別の絵にする） -->
+    <div class="flex gap-2">
+      <button onclick="resetCurrentStage()"
+        class="btn-senior flex-1 py-2.5 px-3 rounded-2xl font-bold text-base sm:text-lg bg-white text-[#4a3b2c] border-2 border-[#c7b9a5] flex items-center justify-center gap-1.5">
+        <span>🔄</span>
+        <span>はじめから</span>
+      </button>
+      <button onclick="nextStage()"
+        class="btn-senior flex-1 py-2.5 px-3 rounded-2xl font-bold text-base sm:text-lg bg-[#fff8eb] text-[#8c4a19] border-2 border-[#dfb882] flex items-center justify-center gap-1.5">
+        <span>🖼️</span>
+        <span>べつの絵にする</span>
+      </button>
+    </div>
+  </footer>
+
+  <script>
+    /**
+     * ============================================================================
+     * 落葉掃除・雪かき（なぞり消し）ゲーム メインロジック
+     * 外部ファイル不要（Canvasプロシージャル描画 + Web Audio APIサウンド合成）
+     * ============================================================================
+     */
+
+    // --- ゲーム状態管理 ---
+    const state = {
+      mode: 'leaves',          // 'leaves' (落葉掃除) | 'snow' (雪かき)
+      difficulty: 'easy',      // 'easy' | 'normal' | 'hard'
+      stageIndex: {
+        leaves: 0,
+        snow: 0
+      },
+      isCleared: false,
+      progress: 0,
+      soundEnabled: true,
+      isDrawing: false,
+      lastPoint: null,
+      hasTouchedOnce: false,
+      clearFadeAlpha: 1.0,     // クリア時に残りの葉・雪がふわっと消える用
+      particles: [],           // 舞い散る落ち葉・粉雪・紙吹雪
+      cursorPos: null          // 現在の指・マウス位置（ほうき/スコップ表示用）
+    };
+
+    // 難易度別設定（ブラシ半径比率とクリア判定パーセンテージ）
+    const DIFFICULTY_CONFIG = {
+      easy:   { label: 'おおきい', radiusRatio: 0.11, targetPercent: 85 },
+      normal: { label: 'ふつう',   radiusRatio: 0.075, targetPercent: 92 },
+      hard:   { label: 'こまかい', radiusRatio: 0.048, targetPercent: 96 }
+    };
+
+    // ステージ一覧（各モード3種類・計6種類の和風アート）
+    const STAGES = {
+      leaves: [
+        { id: 'koi_pond', title: '🍁 日本庭園の錦鯉と紅葉' },
+        { id: 'engawa_tea', title: '🍵 縁側のお抹茶と和菓子' },
+        { id: 'autumn_pagoda', title: '⛩️ 紅葉の五重塔と夕焼け' }
+      ],
+      snow: [
+        { id: 'mt_fuji', title: '🗻 雪化粧の富士山と初日の出' },
+        { id: 'onsen_monkey', title: '♨️ 雪見温泉とおさるさん' },
+        { id: 'kamakura_night', title: '🏮 かまくらと温かい灯り' }
+      ]
+    };
+
+    // DOM要素の取得
+    const container = document.getElementById('game-canvas-container');
+    const bgCanvas = document.getElementById('bg-canvas');
+    const coverCanvas = document.getElementById('cover-canvas');
+    const fxCanvas = document.getElementById('fx-canvas');
+
+    const bgCtx = bgCanvas.getContext('2d');
+    const coverCtx = coverCanvas.getContext('2d', { willReadFrequently: true });
+    const fxCtx = fxCanvas.getContext('2d');
+
+    // 進捗計算用の低解像度オフスクリーンキャンバス（高速化のため）
+    const gridCanvas = document.createElement('canvas');
+    const gridCtx = gridCanvas.getContext('2d', { willReadFrequently: true });
+    const GRID_SIZE = 48; // 48x48 のグリッドで高速かつ正確に削り率を計算
+    gridCanvas.width = GRID_SIZE;
+    gridCanvas.height = GRID_SIZE;
+
+    /**
+     * ============================================================================
+     * Web Audio API によるリアルで心地よい効果音エンジン
+     * ============================================================================
+     */
+    class SoundEngine {
+      constructor() {
+        this.ctx = null;
+        this.noiseBuffer = null;
+        this.lastSweepTime = 0;
+      }
+
+      init() {
+        if (!this.ctx) {
+          const AudioContext = window.AudioContext || window.webkitAudioContext;
+          this.ctx = new AudioContext();
+          this.createNoiseBuffer();
+        }
+        if (this.ctx.state === 'suspended') {
+          this.ctx.resume();
+        }
+      }
+
+      // ホワイトノイズバッファの事前生成
+      createNoiseBuffer() {
+        const bufferSize = this.ctx.sampleRate * 2;
+        this.noiseBuffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+        const output = this.noiseBuffer.getChannelData(0);
+        for (let i = 0; i < bufferSize; i++) {
+          output[i] = Math.random() * 2 - 1;
+        }
+      }
+
+      // なぞった時の音（落ち葉のカサカサ音 / 雪のザクザク音）
+      playSweepSound(mode, speed = 1) {
+        if (!state.soundEnabled) return;
+        this.init();
+
+        const now = this.ctx.currentTime;
+        // 音が重なりすぎないよう短い間隔でスロットリング
+        if (now - this.lastSweepTime < 0.065) return;
+        this.lastSweepTime = now;
+
+        const source = this.ctx.createBufferSource();
+        source.buffer = this.noiseBuffer;
+        // 毎回再生位置をランダムに変えて自然な音にする
+        const randomOffset = Math.random() * 1.2;
+
+        const filter = this.ctx.createBiquadFilter();
+        const gainNode = this.ctx.createGain();
+
+        if (mode === 'leaves') {
+          // 🍂 落ち葉：乾いた高めの帯域（カサカサ・パリパリ感）
+          filter.type = 'bandpass';
+          filter.frequency.setValueAtTime(1600 + Math.random() * 900, now);
+          filter.Q.setValueAtTime(1.8, now);
+
+          const vol = Math.min(0.28, 0.12 + speed * 0.004);
+          gainNode.gain.setValueAtTime(0.001, now);
+          gainNode.gain.linearRampToValueAtTime(vol, now + 0.015);
+          gainNode.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+
+          source.connect(filter);
+          filter.connect(gainNode);
+          gainNode.connect(this.ctx.destination);
+
+          source.start(now, randomOffset, 0.12);
+        } else {
+          // ❄️ 雪かき：少し低く締まった雪の結晶摩擦音（ザクッ・シャリッ）
+          filter.type = 'bandpass';
+          filter.frequency.setValueAtTime(950 + Math.random() * 450, now);
+          filter.Q.setValueAtTime(2.6, now);
+
+          const vol = Math.min(0.32, 0.14 + speed * 0.004);
+          gainNode.gain.setValueAtTime(0.001, now);
+          gainNode.gain.linearRampToValueAtTime(vol, now + 0.02);
+          gainNode.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
+
+          source.connect(filter);
+          filter.connect(gainNode);
+          gainNode.connect(this.ctx.destination);
+
+          source.start(now, randomOffset, 0.14);
+        }
+      }
+
+      // ボタンを押した時の優しいクリック音
+      playClick() {
+        if (!state.soundEnabled) return;
+        this.init();
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(523.25, now); // C5
+        osc.frequency.exponentialRampToValueAtTime(659.25, now + 0.06); // E5
+
+        gain.gain.setValueAtTime(0.12, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.09);
+      }
+
+      // クリア時の優しい和風チャイム（ヨナ抜き音階：ド・レ・ミ・ソ・ラ・ド）
+      playClearChime() {
+        if (!state.soundEnabled) return;
+        this.init();
+        const notes = [523.25, 587.33, 659.25, 783.99, 880.00, 1046.50];
+        const now = this.ctx.currentTime;
+
+        notes.forEach((freq, idx) => {
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          const startTime = now + idx * 0.11;
+
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(freq, startTime);
+
+          gain.gain.setValueAtTime(0.001, startTime);
+          gain.gain.linearRampToValueAtTime(0.18, startTime + 0.03);
+          gain.gain.exponentialRampToValueAtTime(0.001, startTime + 0.85);
+
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(startTime);
+          osc.stop(startTime + 0.9);
+        });
+      }
+    }
+
+    const sound = new SoundEngine();
+
+    /**
+     * ============================================================================
+     * 美しい和風背景イラスト（プロシージャルCanvas描画・全6種）
+     * ============================================================================
+     */
+    function drawBackgroundArt(ctx, w, h, mode, index) {
+      ctx.save();
+      ctx.clearRect(0, 0, w, h);
+
+      if (mode === 'leaves') {
+        if (index === 0) drawKoiPondArt(ctx, w, h);
+        else if (index === 1) drawEngawaTeaArt(ctx, w, h);
+        else drawAutumnPagodaArt(ctx, w, h);
+      } else {
+        if (index === 0) drawMtFujiArt(ctx, w, h);
+        else if (index === 1) drawOnsenMonkeyArt(ctx, w, h);
+        else drawKamakuraNightArt(ctx, w, h);
+      }
+
+      // 画面四隅に優しい和紙風のビネット（額縁効果）を追加
+      const grad = ctx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.35, w / 2, h / 2, Math.max(w, h) * 0.72);
+      grad.addColorStop(0, 'rgba(255, 255, 255, 0)');
+      grad.addColorStop(1, 'rgba(44, 30, 18, 0.22)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, w, h);
+
+      ctx.restore();
+    }
+
+    // --- 落葉モード①：日本庭園の錦鯉と紅葉 ---
+    function drawKoiPondArt(ctx, w, h) {
+      // 澄んだ池の水面グラデーション
+      const waterGrad = ctx.createLinearGradient(0, 0, 0, h);
+      waterGrad.addColorStop(0, '#1b6b7a');
+      waterGrad.addColorStop(0.5, '#268996');
+      waterGrad.addColorStop(1, '#145361');
+      ctx.fillStyle = waterGrad;
+      ctx.fillRect(0, 0, w, h);
+
+      // 水面の波紋
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.18)';
+      ctx.lineWidth = 2;
+      for (let i = 0; i < 6; i++) {
+        const rx = w * (0.2 + (i * 0.14) % 0.7);
+        const ry = h * (0.25 + (i * 0.17) % 0.6);
+        const r = Math.min(w, h) * (0.06 + (i % 3) * 0.04);
+        ctx.beginPath();
+        ctx.ellipse(rx, ry, r * 1.4, r * 0.8, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      // 睡蓮の葉
+      const pads = [
+        { x: w * 0.18, y: h * 0.22, r: Math.min(w, h) * 0.08, ang: 0.4 },
+        { x: w * 0.82, y: h * 0.75, r: Math.min(w, h) * 0.09, ang: 2.3 },
+        { x: w * 0.75, y: h * 0.25, r: Math.min(w, h) * 0.06, ang: 4.1 }
+      ];
+      pads.forEach(p => {
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.ang);
+        ctx.fillStyle = '#3c8d52';
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.arc(0, 0, p.r, 0.25, Math.PI * 2 - 0.25);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = '#6ec482';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.restore();
+      });
+
+      // 錦鯉を描くヘルパー
+      const drawKoi = (x, y, scale, angle, primaryColor, spotColor) => {
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(angle);
+        ctx.scale(scale, scale);
+
+        // 影
+        ctx.fillStyle = 'rgba(0, 30, 40, 0.25)';
+        ctx.beginPath();
+        ctx.ellipse(8, 12, 58, 19, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // 尾びれ
+        ctx.fillStyle = primaryColor;
+        ctx.beginPath();
+        ctx.moveTo(-48, 0);
+        ctx.quadraticCurveTo(-75, -24, -85, -14);
+        ctx.quadraticCurveTo(-68, 0, -85, 14);
+        ctx.quadraticCurveTo(-75, 24, -48, 0);
+        ctx.fill();
+
+        // 胸びれ
+        ctx.fillStyle = 'rgba(255,255,255,0.85)';
+        ctx.beginPath();
+        ctx.ellipse(12, -20, 14, 7, -0.5, 0, Math.PI * 2);
+        ctx.ellipse(12, 20, 14, 7, 0.5, 0, Math.PI * 2);
+        ctx.fill();
+
+        // 胴体
+        ctx.fillStyle = primaryColor;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 56, 20, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // 模様（紅白・大正三色風）
+        ctx.fillStyle = spotColor;
+        ctx.beginPath();
+        ctx.ellipse(22, -4, 15, 10, 0.2, 0, Math.PI * 2);
+        ctx.ellipse(-15, 5, 18, 11, -0.3, 0, Math.PI * 2);
+        ctx.fill();
+
+        // 目
+        ctx.fillStyle = '#111';
+        ctx.beginPath();
+        ctx.arc(42, -9, 3, 0, Math.PI * 2);
+        ctx.arc(42, 9, 3, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.restore();
+      };
+
+      const baseScale = Math.min(w, h) / 420;
+      drawKoi(w * 0.44, h * 0.45, baseScale * 1.25, -0.45, '#fffaf0', '#e63926');
+      drawKoi(w * 0.62, h * 0.62, baseScale * 1.05, 2.5, '#f59e0b', '#ffffff');
+      drawKoi(w * 0.30, h * 0.68, baseScale * 0.9, -0.9, '#e63926', '#fffaf0');
+
+      // 水面に浮かぶ紅葉の葉
+      for (let i = 0; i < 8; i++) {
+        drawMapleLeaf(
+          ctx,
+          w * (0.12 + (i * 0.11) % 0.8),
+          h * (0.15 + (i * 0.19) % 0.75),
+          Math.min(w, h) * 0.032,
+          i * 0.8,
+          i % 2 === 0 ? '#e63926' : '#f59e0b'
+        );
+      }
+    }
+
+    // --- 落葉モード②：縁側のお抹茶と和菓子 ---
+    function drawEngawaTeaArt(ctx, w, h) {
+      // 暖かい木目の縁側
+      ctx.fillStyle = '#c88a55';
+      ctx.fillRect(0, 0, w, h);
+
+      // 木の板目ライン
+      ctx.strokeStyle = '#9e6536';
+      ctx.lineWidth = 3;
+      const plankH = h / 7;
+      for (let i = 1; i < 7; i++) {
+        ctx.beginPath();
+        ctx.moveTo(0, i * plankH);
+        ctx.lineTo(w, i * plankH);
+        ctx.stroke();
+      }
+
+      // お盆（丸い漆器のお盆）
+      const cx = w * 0.5;
+      const cy = h * 0.52;
+      const trayR = Math.min(w, h) * 0.36;
+
+      ctx.fillStyle = 'rgba(40, 20, 10, 0.28)';
+      ctx.beginPath();
+      ctx.arc(cx + 8, cy + 12, trayR, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#3b1c14';
+      ctx.beginPath();
+      ctx.arc(cx, cy, trayR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#8c3b2b';
+      ctx.lineWidth = 6;
+      ctx.stroke();
+
+      // 左側：お抹茶碗
+      const bowlX = cx - trayR * 0.36;
+      const bowlY = cy - trayR * 0.05;
+      const bowlR = trayR * 0.38;
+
+      ctx.fillStyle = '#2c221e';
+      ctx.beginPath();
+      ctx.arc(bowlX, bowlY, bowlR, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 抹茶の鮮やかな緑
+      ctx.fillStyle = '#4e9a34';
+      ctx.beginPath();
+      ctx.arc(bowlX, bowlY, bowlR * 0.84, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 泡立ちのハイライト
+      ctx.fillStyle = '#8fd16b';
+      ctx.beginPath();
+      ctx.arc(bowlX - bowlR * 0.15, bowlY - bowlR * 0.15, bowlR * 0.45, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 右側：和菓子皿と練り切り（紅葉と菊）
+      const plateX = cx + trayR * 0.38;
+      const plateY = cy + trayR * 0.12;
+      const plateR = trayR * 0.34;
+
+      ctx.fillStyle = '#f8f5ee';
+      ctx.beginPath();
+      ctx.arc(plateX, plateY, plateR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#4a6b82';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+
+      // 練り切り（ピンクと黄色の花）
+      const sweetR = plateR * 0.45;
+      ctx.fillStyle = '#f472b6';
+      for (let i = 0; i < 5; i++) {
+        const a = (i * Math.PI * 2) / 5;
+        ctx.beginPath();
+        ctx.arc(plateX + Math.cos(a) * sweetR * 0.45, plateY + Math.sin(a) * sweetR * 0.45, sweetR * 0.48, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = '#facc15';
+      ctx.beginPath();
+      ctx.arc(plateX, plateY, sweetR * 0.28, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 添えられた紅葉
+      drawMapleLeaf(ctx, cx + trayR * 0.12, cy - trayR * 0.45, trayR * 0.16, 0.3, '#e63926');
+    }
+
+    // --- 落葉モード③：紅葉の五重塔と夕焼け ---
+    function drawAutumnPagodaArt(ctx, w, h) {
+      // 夕焼け空のグラデーション
+      const sky = ctx.createLinearGradient(0, 0, 0, h);
+      sky.addColorStop(0, '#f59e0b');
+      sky.addColorStop(0.55, '#fb7185');
+      sky.addColorStop(1, '#7c2d12');
+      ctx.fillStyle = sky;
+      ctx.fillRect(0, 0, w, h);
+
+      // 大きな夕日
+      ctx.fillStyle = '#fef08a';
+      ctx.beginPath();
+      ctx.arc(w * 0.72, h * 0.32, Math.min(w, h) * 0.16, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 遠景の山々
+      ctx.fillStyle = '#9a3412';
+      ctx.beginPath();
+      ctx.moveTo(0, h * 0.75);
+      ctx.quadraticCurveTo(w * 0.3, h * 0.52, w * 0.65, h * 0.72);
+      ctx.quadraticCurveTo(w * 0.85, h * 0.6, w, h * 0.7);
+      ctx.lineTo(w, h);
+      ctx.lineTo(0, h);
+      ctx.fill();
+
+      // 五重塔のシルエット
+      const tx = w * 0.36;
+      const baseY = h * 0.86;
+      const towerH = h * 0.58;
+      ctx.fillStyle = '#29150c';
+
+      // 塔の芯柱と層
+      ctx.fillRect(tx - w * 0.06, baseY - towerH * 0.82, w * 0.12, towerH * 0.82);
+      // 相輪（てっぺん）
+      ctx.fillRect(tx - 3, baseY - towerH, 6, towerH * 0.2);
+
+      // 5層の屋根
+      for (let i = 0; i < 5; i++) {
+        const roofY = baseY - towerH * (0.16 + i * 0.16);
+        const roofW = w * (0.28 - i * 0.025);
+        ctx.beginPath();
+        ctx.moveTo(tx - roofW * 0.5, roofY);
+        ctx.quadraticCurveTo(tx, roofY - 14, tx + roofW * 0.5, roofY);
+        ctx.lineTo(tx + roofW * 0.38, roofY + 12);
+        ctx.lineTo(tx - roofW * 0.38, roofY + 12);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      // 手前の紅葉の枝シルエット
+      ctx.fillStyle = '#450a0a';
+      ctx.beginPath();
+      ctx.arc(w * 0.1, h * 0.12, Math.min(w, h) * 0.22, 0, Math.PI * 2);
+      ctx.arc(w * 0.9, h * 0.88, Math.min(w, h) * 0.25, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // --- 雪かきモード①：雪化粧の富士山と初日の出 ---
+    function drawMtFujiArt(ctx, w, h) {
+      // 澄んだ冬晴れの青空
+      const sky = ctx.createLinearGradient(0, 0, 0, h * 0.75);
+      sky.addColorStop(0, '#1d4ed8');
+      sky.addColorStop(0.65, '#60a5fa');
+      sky.addColorStop(1, '#fde68a');
+      ctx.fillStyle = sky;
+      ctx.fillRect(0, 0, w, h);
+
+      // 輝く初日の出
+      const sunX = w * 0.72;
+      const sunY = h * 0.34;
+      const sunR = Math.min(w, h) * 0.13;
+      ctx.fillStyle = 'rgba(254, 240, 138, 0.35)';
+      ctx.beginPath();
+      ctx.arc(sunX, sunY, sunR * 1.45, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#ef4444';
+      ctx.beginPath();
+      ctx.arc(sunX, sunY, sunR, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 富士山の山体
+      const peakX = w * 0.48;
+      const peakY = h * 0.28;
+      const baseY = h * 0.78;
+
+      ctx.fillStyle = '#2563eb';
+      ctx.beginPath();
+      ctx.moveTo(peakX - w * 0.09, peakY);
+      ctx.lineTo(peakX + w * 0.09, peakY);
+      ctx.quadraticCurveTo(w * 0.72, h * 0.62, w * 1.05, baseY);
+      ctx.lineTo(-w * 0.05, baseY);
+      ctx.quadraticCurveTo(w * 0.24, h * 0.62, peakX - w * 0.09, peakY);
+      ctx.closePath();
+      ctx.fill();
+
+      // 富士山の白い雪化粧
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.moveTo(peakX - w * 0.09, peakY);
+      ctx.lineTo(peakX + w * 0.09, peakY);
+      ctx.lineTo(peakX + w * 0.18, peakY + (baseY - peakY) * 0.36);
+      ctx.lineTo(peakX + w * 0.08, peakY + (baseY - peakY) * 0.28);
+      ctx.lineTo(peakX, peakY + (baseY - peakY) * 0.38);
+      ctx.lineTo(peakX - w * 0.08, peakY + (baseY - peakY) * 0.28);
+      ctx.lineTo(peakX - w * 0.18, peakY + (baseY - peakY) * 0.36);
+      ctx.closePath();
+      ctx.fill();
+
+      // 手前の湖（逆さ富士の湖面）
+      ctx.fillStyle = '#1e3a8a';
+      ctx.fillRect(0, baseY, w, h - baseY);
+
+      // 縁起の良い赤い鶴（シルエット）
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(w * 0.22, h * 0.22);
+      ctx.quadraticCurveTo(w * 0.25, h * 0.18, w * 0.28, h * 0.22);
+      ctx.quadraticCurveTo(w * 0.31, h * 0.18, w * 0.34, h * 0.22);
+      ctx.stroke();
+    }
+
+    // --- 雪かきモード②：雪見温泉とおさるさん ---
+    function drawOnsenMonkeyArt(ctx, w, h) {
+      // 雪景色の背景
+      ctx.fillStyle = '#e0f2fe';
+      ctx.fillRect(0, 0, w, h);
+
+      // 奥の雪山
+      ctx.fillStyle = '#bae6fd';
+      ctx.beginPath();
+      ctx.moveTo(0, h * 0.45);
+      ctx.quadraticCurveTo(w * 0.5, h * 0.25, w, h * 0.45);
+      ctx.lineTo(w, h);
+      ctx.lineTo(0, h);
+      ctx.fill();
+
+      // 岩風呂の温泉
+      const bathX = w * 0.5;
+      const bathY = h * 0.66;
+      const bathRx = w * 0.42;
+      const bathRy = h * 0.24;
+
+      // 岩の縁
+      const rocks = [
+        { x: bathX - bathRx * 0.85, y: bathY - bathRy * 0.3, r: 36 },
+        { x: bathX - bathRx * 0.5,  y: bathY - bathRy * 0.75, r: 42 },
+        { x: bathX,                 y: bathY - bathRy * 0.85, r: 45 },
+        { x: bathX + bathRx * 0.5,  y: bathY - bathRy * 0.75, r: 42 },
+        { x: bathX + bathRx * 0.85, y: bathY - bathRy * 0.3, r: 36 }
+      ];
+      rocks.forEach(rk => {
+        ctx.fillStyle = '#64748b';
+        ctx.beginPath();
+        ctx.arc(rk.x, rk.y, rk.r, 0, Math.PI * 2);
+        ctx.fill();
+        // 岩の上の積雪
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(rk.x, rk.y - 8, rk.r * 0.82, Math.PI, 0);
+        ctx.fill();
+      });
+
+      // 温かいお湯
+      ctx.fillStyle = '#38bdf8';
+      ctx.beginPath();
+      ctx.ellipse(bathX, bathY, bathRx, bathRy, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 温泉につかる可愛いおさるさん
+      const mx = bathX;
+      const my = bathY - bathRy * 0.15;
+      const mr = Math.min(w, h) * 0.11;
+
+      // 耳
+      ctx.fillStyle = '#92400e';
+      ctx.beginPath();
+      ctx.arc(mx - mr * 0.95, my, mr * 0.32, 0, Math.PI * 2);
+      ctx.arc(mx + mr * 0.95, my, mr * 0.32, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 頭
+      ctx.beginPath();
+      ctx.arc(mx, my, mr, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 顔（肌色）
+      ctx.fillStyle = '#fde68a';
+      ctx.beginPath();
+      ctx.ellipse(mx, my + mr * 0.08, mr * 0.72, mr * 0.62, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 気持ちよさそうな笑顔の目とほっぺ
+      ctx.strokeStyle = '#451a03';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(mx - mr * 0.28, my - mr * 0.05, mr * 0.14, Math.PI, 0);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(mx + mr * 0.28, my - mr * 0.05, mr * 0.14, Math.PI, 0);
+      ctx.stroke();
+
+      // 赤いほっぺ
+      ctx.fillStyle = '#fb7185';
+      ctx.beginPath();
+      ctx.arc(mx - mr * 0.42, my + mr * 0.18, mr * 0.14, 0, Math.PI * 2);
+      ctx.arc(mx + mr * 0.42, my + mr * 0.18, mr * 0.14, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 頭の上の白い手ぬぐい
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(mx - mr * 0.55, my - mr * 0.95, mr * 1.1, mr * 0.26);
+
+      // ゆらゆら湯気
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.75)';
+      ctx.lineWidth = 5;
+      for (let i = -1; i <= 1; i++) {
+        const sx = bathX + i * bathRx * 0.45;
+        ctx.beginPath();
+        ctx.moveTo(sx, bathY + 10);
+        ctx.quadraticCurveTo(sx - 15, bathY - 40, sx + 10, bathY - 90);
+        ctx.stroke();
+      }
+    }
+
+    // --- 雪かきモード③：かまくらと温かい灯り ---
+    function drawKamakuraNightArt(ctx, w, h) {
+      // 冬の夜空
+      const sky = ctx.createLinearGradient(0, 0, 0, h);
+      sky.addColorStop(0, '#0f172a');
+      sky.addColorStop(0.65, '#1e3a8a');
+      sky.addColorStop(1, '#3b82f6');
+      ctx.fillStyle = sky;
+      ctx.fillRect(0, 0, w, h);
+
+      // キラキラの星空と三日月
+      ctx.fillStyle = '#fef08a';
+      ctx.beginPath();
+      ctx.arc(w * 0.22, h * 0.2, Math.min(w, h) * 0.07, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#132454';
+      ctx.beginPath();
+      ctx.arc(w * 0.25, h * 0.18, Math.min(w, h) * 0.065, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 雪原の地面
+      ctx.fillStyle = '#e2e8f0';
+      ctx.beginPath();
+      ctx.ellipse(w * 0.5, h * 0.92, w * 0.85, h * 0.35, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 大きなかまくら
+      const kx = w * 0.52;
+      const ky = h * 0.74;
+      const kr = Math.min(w, h) * 0.32;
+
+      ctx.fillStyle = '#f8fafc';
+      ctx.beginPath();
+      ctx.arc(kx, ky, kr, Math.PI, 0);
+      ctx.closePath();
+      ctx.fill();
+
+      // かまくらの入り口（温かいオレンジの灯り）
+      const doorW = kr * 0.52;
+      const doorH = kr * 0.65;
+      const glow = ctx.createRadialGradient(kx, ky - doorH * 0.3, 5, kx, ky - doorH * 0.3, kr * 0.9);
+      glow.addColorStop(0, '#fef08a');
+      glow.addColorStop(0.45, '#f97316');
+      glow.addColorStop(1, 'rgba(249, 115, 22, 0)');
+
+      ctx.fillStyle = '#f97316';
+      ctx.beginPath();
+      ctx.arc(kx, ky - doorH * 0.45, doorW * 0.5, Math.PI, 0);
+      ctx.lineTo(kx + doorW * 0.5, ky);
+      ctx.lineTo(kx - doorW * 0.5, ky);
+      ctx.closePath();
+      ctx.fill();
+
+      // 灯りの広がり
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(kx, ky - doorH * 0.2, kr * 0.85, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 小さな雪だるま（かまくらの横）
+      const sx = kx - kr * 0.95;
+      const sy = ky - 10;
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(sx, sy, 24, 0, Math.PI * 2);
+      ctx.arc(sx, sy - 32, 18, 0, Math.PI * 2);
+      ctx.fill();
+      // バケツ帽子
+      ctx.fillStyle = '#dc2626';
+      ctx.fillRect(sx - 12, sy - 58, 24, 14);
+    }
+
+    /**
+     * ============================================================================
+     * 落ち葉・雪のカバー描画と「なぞり消し」処理
+     * ============================================================================
+     */
+
+    // 紅葉（もみじ）の葉っぱを1枚描くヘルパー
+    function drawMapleLeaf(ctx, x, y, size, angle, color) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(angle);
+      ctx.fillStyle = color;
+
+      // 影をつけて立体感を出す
+      ctx.shadowColor = 'rgba(30, 15, 5, 0.28)';
+      ctx.shadowBlur = 4;
+      ctx.shadowOffsetX = 2;
+      ctx.shadowOffsetY = 2;
+
+      ctx.beginPath();
+      const lobes = 5;
+      for (let i = 0; i < lobes; i++) {
+        const a = -Math.PI * 0.85 + (i * Math.PI * 1.7) / (lobes - 1);
+        const len = i === 2 ? size * 1.25 : (i === 1 || i === 3 ? size * 1.05 : size * 0.75);
+        const tipX = Math.cos(a) * len;
+        const tipY = Math.sin(a) * len;
+        const midA1 = a - 0.22;
+        const midA2 = a + 0.22;
+        ctx.lineTo(Math.cos(midA1) * size * 0.35, Math.sin(midA1) * size * 0.35);
+        ctx.lineTo(tipX, tipY);
+        ctx.lineTo(Math.cos(midA2) * size * 0.35, Math.sin(midA2) * size * 0.35);
+      }
+      ctx.closePath();
+      ctx.fill();
+
+      // 葉柄（茎）
+      ctx.strokeStyle = color;
+      ctx.lineWidth = Math.max(1.5, size * 0.08);
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(0, size * 0.9);
+      ctx.stroke();
+
+      ctx.restore();
+    }
+
+    // イチョウの葉っぱを1枚描くヘルパー
+    function drawGinkgoLeaf(ctx, x, y, size, angle, color) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(angle);
+      ctx.fillStyle = color;
+
+      ctx.shadowColor = 'rgba(30, 15, 5, 0.25)';
+      ctx.shadowBlur = 4;
+      ctx.shadowOffsetX = 2;
+      ctx.shadowOffsetY = 2;
+
+      ctx.beginPath();
+      ctx.moveTo(0, size * 0.4);
+      ctx.lineTo(-size * 0.85, -size * 0.45);
+      ctx.quadraticCurveTo(-size * 0.35, -size * 0.95, 0, -size * 0.65);
+      ctx.quadraticCurveTo(size * 0.35, -size * 0.95, size * 0.85, -size * 0.45);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.strokeStyle = color;
+      ctx.lineWidth = Math.max(1.5, size * 0.08);
+      ctx.beginPath();
+      ctx.moveTo(0, size * 0.35);
+      ctx.lineTo(0, size * 0.95);
+      ctx.stroke();
+
+      ctx.restore();
+    }
+
+    // カバーキャンバス全体に「ぎっしり積もった落ち葉」または「ふわふわの雪」を描画
+    function populateCoverLayer() {
+      const w = coverCanvas.width;
+      const h = coverCanvas.height;
+
+      coverCtx.save();
+      coverCtx.globalCompositeOperation = 'source-over';
+      coverCtx.clearRect(0, 0, w, h);
+
+      if (state.mode === 'leaves') {
+        // 下地の腐葉土・落ち葉の層（隙間から絵が透けないようにする）
+        coverCtx.fillStyle = '#7c3f1d';
+        coverCtx.fillRect(0, 0, w, h);
+
+        const leafColors = [
+          '#d9381e', '#e85d04', '#f48c06', '#faa307',
+          '#ffba08', '#9b2226', '#bb3e03', '#ca6702'
+        ];
+
+        // 画面面積に応じた大量の落ち葉をランダムに重ねる
+        const leafSize = Math.max(22, Math.min(w, h) * 0.068);
+        const cols = Math.ceil(w / (leafSize * 0.85));
+        const rows = Math.ceil(h / (leafSize * 0.85));
+        const totalLeaves = cols * rows * 2.2;
+
+        for (let i = 0; i < totalLeaves; i++) {
+          const lx = Math.random() * w;
+          const ly = Math.random() * h;
+          const ang = Math.random() * Math.PI * 2;
+          const col = leafColors[Math.floor(Math.random() * leafColors.length)];
+          const s = leafSize * (0.8 + Math.random() * 0.45);
+
+          if (i % 3 === 0) {
+            drawGinkgoLeaf(coverCtx, lx, ly, s, ang, col);
+          } else {
+            drawMapleLeaf(coverCtx, lx, ly, s, ang, col);
+          }
+        }
+      } else {
+        // ❄️ 雪かきモード：ふわふわの新雪
+        const snowGrad = coverCtx.createLinearGradient(0, 0, w, h);
+        snowGrad.addColorStop(0, '#f8fafc');
+        snowGrad.addColorStop(0.5, '#eef6fc');
+        snowGrad.addColorStop(1, '#e2eef8');
+        coverCtx.fillStyle = snowGrad;
+        coverCtx.fillRect(0, 0, w, h);
+
+        // 雪の起伏・ふわふわ感（淡い青影と白いハイライトの重なり）
+        const puffCount = 180;
+        for (let i = 0; i < puffCount; i++) {
+          const sx = Math.random() * w;
+          const sy = Math.random() * h;
+          const sr = Math.min(w, h) * (0.04 + Math.random() * 0.07);
+
+          coverCtx.fillStyle = i % 2 === 0 ? 'rgba(203, 224, 245, 0.42)' : 'rgba(255, 255, 255, 0.75)';
+          coverCtx.beginPath();
+          coverCtx.arc(sx, sy, sr, 0, Math.PI * 2);
+          coverCtx.fill();
+        }
+
+        // さりげない雪の結晶マーク
+        coverCtx.strokeStyle = 'rgba(147, 197, 253, 0.45)';
+        coverCtx.lineWidth = 2;
+        for (let i = 0; i < 24; i++) {
+          const cx = Math.random() * w;
+          const cy = Math.random() * h;
+          const r = 10 + Math.random() * 10;
+          for (let k = 0; k < 3; k++) {
+            const a = (k * Math.PI) / 3;
+            coverCtx.beginPath();
+            coverCtx.moveTo(cx - Math.cos(a) * r, cy - Math.sin(a) * r);
+            coverCtx.lineTo(cx + Math.cos(a) * r, cy + Math.sin(a) * r);
+            coverCtx.stroke();
+          }
+        }
+      }
+
+      coverCtx.restore();
+
+      // グリッド進捗キャンバスも真っ黒（未清掃=100%残存）にリセット
+      gridCtx.globalCompositeOperation = 'source-over';
+      gridCtx.fillStyle = '#000000';
+      gridCtx.fillRect(0, 0, GRID_SIZE, GRID_SIZE);
+
+      updateProgressDisplay(0);
+    }
+
+    // 指・マウスでなぞった軌跡を消去し、パーティクルと音を発生させる
+    function eraseAtPoint(x, y, prevX, prevY) {
+      if (state.isCleared) return;
+
+      const w = coverCanvas.width;
+      const h = coverCanvas.height;
+      const radius = Math.min(w, h) * DIFFICULTY_CONFIG[state.difficulty].radiusRatio;
+
+      // 1. カバーキャンバスから円・線分で削り取る
+      coverCtx.save();
+      coverCtx.globalCompositeOperation = 'destination-out';
+      coverCtx.lineCap = 'round';
+      coverCtx.lineJoin = 'round';
+      coverCtx.lineWidth = radius * 2;
+
+      coverCtx.beginPath();
+      if (prevX !== null && prevY !== null) {
+        coverCtx.moveTo(prevX, prevY);
+        coverCtx.lineTo(x, y);
+      } else {
+        coverCtx.arc(x, y, radius, 0, Math.PI * 2);
+      }
+      coverCtx.stroke();
+      coverCtx.restore();
+
+      // 2. 進捗計測用グリッドにも同じ比率で削り取りを反映
+      const gx = (x / w) * GRID_SIZE;
+      const gy = (y / h) * GRID_SIZE;
+      const gr = (radius / w) * GRID_SIZE;
+
+      gridCtx.save();
+      gridCtx.globalCompositeOperation = 'destination-out';
+      gridCtx.lineCap = 'round';
+      gridCtx.lineJoin = 'round';
+      gridCtx.lineWidth = gr * 2;
+      gridCtx.beginPath();
+      if (prevX !== null && prevY !== null) {
+        gridCtx.moveTo((prevX / w) * GRID_SIZE, (prevY / h) * GRID_SIZE);
+        gridCtx.lineTo(gx, gy);
+      } else {
+        gridCtx.arc(gx, gy, gr, 0, Math.PI * 2);
+      }
+      gridCtx.stroke();
+      gridCtx.restore();
+
+      // 3. 舞い散るパーティクルを追加
+      spawnSweepParticles(x, y);
+
+      // 4. サウンド再生
+      const dist = prevX !== null ? Math.hypot(x - prevX, y - prevY) : 10;
+      sound.playSweepSound(state.mode, dist);
+
+      // 5. 清掃率の再計算
+      calculateProgress();
+    }
+
+    // グリッドキャンバスから現在の清掃率（%）を計算
+    function calculateProgress() {
+      const imgData = gridCtx.getImageData(0, 0, GRID_SIZE, GRID_SIZE).data;
+      let clearedPixels = 0;
+      const totalPixels = GRID_SIZE * GRID_SIZE;
+
+      // アルファ値が128未満なら「掃除済み」と判定
+      for (let i = 3; i < imgData.length; i += 4) {
+        if (imgData[i] < 128) {
+          clearedPixels++;
+        }
+      }
+
+      const percent = Math.min(100, Math.round((clearedPixels / totalPixels) * 100));
+      state.progress = percent;
+      updateProgressDisplay(percent);
+
+      // 目標達成チェック
+      const target = DIFFICULTY_CONFIG[state.difficulty].targetPercent;
+      if (percent >= target && !state.isCleared) {
+        triggerStageClear();
+      }
+    }
+
+    function updateProgressDisplay(percent) {
+      const progressText = document.getElementById('progress-text');
+      const progressBar = document.getElementById('progress-bar');
+      progressText.textContent = `${percent}%`;
+      progressBar.style.width = `${percent}%`;
+    }
+
+    // ステージクリア時の自動仕上げ＆祝福演出
+    function triggerStageClear() {
+      state.isCleared = true;
+      state.isDrawing = false;
+      state.cursorPos = null;
+      updateProgressDisplay(100);
+
+      // 和風チャイム再生
+      sound.playClearChime();
+
+      // 祝福の紙吹雪・花びらパーティクルを大量発生
+      spawnCelebrationConfetti();
+
+      // クリアポップアップ表示
+      const currentStage = STAGES[state.mode][state.stageIndex[state.mode]];
+      document.getElementById('clear-art-name').textContent = `「${currentStage.title}」が完成しました`;
+      document.getElementById('clear-overlay').classList.remove('hidden');
+    }
+
+    /**
+     * ============================================================================
+     * パーティクル（舞い散る落ち葉・粉雪・紙吹雪）＆アニメーションループ
+     * ============================================================================
+     */
+    function spawnSweepParticles(x, y) {
+      const count = 3;
+      const leafColors = ['#e63926', '#f48c06', '#ffba08', '#d9532f'];
+
+      for (let i = 0; i < count; i++) {
+        const angle = Math.random() * Math.PI * 2;
+        const speed = 1.5 + Math.random() * 3.5;
+        state.particles.push({
+          type: state.mode, // 'leaves' | 'snow'
+          x: x + (Math.random() - 0.5) * 20,
+          y: y + (Math.random() - 0.5) * 20,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed - 1.2,
+          size: state.mode === 'leaves' ? (10 + Math.random() * 8) : (4 + Math.random() * 5),
+          rotation: Math.random() * Math.PI * 2,
+          vRot: (Math.random() - 0.5) * 0.18,
+          color: state.mode === 'leaves'
+            ? leafColors[Math.floor(Math.random() * leafColors.length)]
+            : '#ffffff',
+          alpha: 1.0,
+          decay: 0.025 + Math.random() * 0.015
+        });
+      }
+    }
+
+    function spawnCelebrationConfetti() {
+      const w = fxCanvas.width;
+      const h = fxCanvas.height;
+      const colors = ['#f43f5e', '#f59e0b', '#10b981', '#3b82f6', '#ec4899', '#facc15'];
+
+      for (let i = 0; i < 75; i++) {
+        state.particles.push({
+          type: 'confetti',
+          x: Math.random() * w,
+          y: -20 - Math.random() * h * 0.4,
+          vx: (Math.random() - 0.5) * 3,
+          vy: 2 + Math.random() * 3.5,
+          size: 8 + Math.random() * 7,
+          rotation: Math.random() * Math.PI * 2,
+          vRot: (Math.random() - 0.5) * 0.15,
+          color: colors[Math.floor(Math.random() * colors.length)],
+          alpha: 1.0,
+          decay: 0.004
+        });
+      }
+    }
+
+    function animationLoop() {
+      const w = fxCanvas.width;
+      const h = fxCanvas.height;
+
+      // クリア後は残りのカバーをふわっと透明にして絵全体を見せる
+      if (state.isCleared && state.clearFadeAlpha > 0) {
+        state.clearFadeAlpha = Math.max(0, state.clearFadeAlpha - 0.04);
+        coverCanvas.style.opacity = state.clearFadeAlpha;
+      }
+
+      // エフェクトキャンバスのクリアとパーティクル描画
+      fxCtx.clearRect(0, 0, w, h);
+
+      for (let i = state.particles.length - 1; i >= 0; i--) {
+        const p = state.particles[i];
+        p.x += p.vx;
+        p.y += p.vy;
+        p.vy += p.type === 'confetti' ? 0.03 : 0.08; // 緩やかな重力
+        p.rotation += p.vRot;
+        p.alpha -= p.decay;
+
+        if (p.alpha <= 0 || p.y > h + 40) {
+          state.particles.splice(i, 1);
+          continue;
+        }
+
+        fxCtx.save();
+        fxCtx.globalAlpha = Math.max(0, p.alpha);
+        fxCtx.translate(p.x, p.y);
+        fxCtx.rotate(p.rotation);
+
+        if (p.type === 'leaves') {
+          fxCtx.fillStyle = p.color;
+          fxCtx.beginPath();
+          fxCtx.ellipse(0, 0, p.size, p.size * 0.55, 0, 0, Math.PI * 2);
+          fxCtx.fill();
+        } else if (p.type === 'snow') {
+          fxCtx.fillStyle = '#ffffff';
+          fxCtx.shadowColor = '#93c5fd';
+          fxCtx.shadowBlur = 4;
+          fxCtx.beginPath();
+          fxCtx.arc(0, 0, p.size, 0, Math.PI * 2);
+          fxCtx.fill();
+        } else if (p.type === 'confetti') {
+          fxCtx.fillStyle = p.color;
+          fxCtx.fillRect(-p.size * 0.5, -p.size * 0.3, p.size, p.size * 0.6);
+        }
+
+        fxCtx.restore();
+      }
+
+      // なぞっている最中にほうき／スコップのリングガイドを表示
+      if (state.isDrawing && state.cursorPos && !state.isCleared) {
+        const radius = Math.min(w, h) * DIFFICULTY_CONFIG[state.difficulty].radiusRatio;
+        fxCtx.save();
+        fxCtx.strokeStyle = state.mode === 'leaves' ? 'rgba(255, 255, 255, 0.85)' : 'rgba(37, 99, 235, 0.65)';
+        fxCtx.lineWidth = 3;
+        fxCtx.setLineDash([6, 6]);
+        fxCtx.beginPath();
+        fxCtx.arc(state.cursorPos.x, state.cursorPos.y, radius, 0, Math.PI * 2);
+        fxCtx.stroke();
+        fxCtx.restore();
+      }
+
+      requestAnimationFrame(animationLoop);
+    }
+
+    /**
+     * ============================================================================
+     * ユーザー操作（タッチ・マウス）とUIコントロール
+     * ============================================================================
+     */
+    function getPointerPos(e) {
+      const rect = coverCanvas.getBoundingClientRect();
+      const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+      const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+      return {
+        x: (clientX - rect.left) * (coverCanvas.width / rect.width),
+        y: (clientY - rect.top) * (coverCanvas.height / rect.height)
+      };
+    }
+
+    function handleStart(e) {
+      if (e.cancelable) e.preventDefault();
+      if (state.isCleared) return;
+
+      // 初回操作時にガイドをフェードアウト
+      if (!state.hasTouchedOnce) {
+        state.hasTouchedOnce = true;
+        document.getElementById('guide-overlay').style.opacity = '0';
+      }
+
+      state.isDrawing = true;
+      const pos = getPointerPos(e);
+      state.cursorPos = pos;
+      eraseAtPoint(pos.x, pos.y, null, null);
+      state.lastPoint = pos;
+    }
+
+    function handleMove(e) {
+      if (e.cancelable) e.preventDefault();
+      if (!state.isDrawing || state.isCleared) return;
+
+      const pos = getPointerPos(e);
+      state.cursorPos = pos;
+      eraseAtPoint(pos.x, pos.y, state.lastPoint.x, state.lastPoint.y);
+      state.lastPoint = pos;
+    }
+
+    function handleEnd() {
+      state.isDrawing = false;
+      state.lastPoint = null;
+      state.cursorPos = null;
+    }
+
+    // イベントリスナー登録（タッチ＆マウス両対応）
+    coverCanvas.addEventListener('touchstart', handleStart, { passive: false });
+    coverCanvas.addEventListener('touchmove', handleMove, { passive: false });
+    coverCanvas.addEventListener('touchend', handleEnd);
+    coverCanvas.addEventListener('touchcancel', handleEnd);
+
+    coverCanvas.addEventListener('mousedown', handleStart);
+    window.addEventListener('mousemove', handleMove);
+    window.addEventListener('mouseup', handleEnd);
+
+    // モード切替（落葉掃除 ⇔ 雪かき）
+    function switchMode(newMode) {
+      if (state.mode === newMode) return;
+      sound.playClick();
+      state.mode = newMode;
+      updateThemeUI();
+      resetCurrentStage(false);
+    }
+
+    function updateThemeUI() {
+      const btnLeaves = document.getElementById('btn-mode-leaves');
+      const btnSnow = document.getElementById('btn-mode-snow');
+      const toolLabel = document.getElementById('tool-label');
+      const guideEmoji = document.getElementById('guide-emoji');
+      const progressBar = document.getElementById('progress-bar');
+      const progressText = document.getElementById('progress-text');
+
+      if (state.mode === 'leaves') {
+        btnLeaves.className = 'btn-senior flex-1 py-2.5 px-2 rounded-xl font-black text-base sm:text-xl flex items-center justify-center gap-1.5 bg-[#d9532f] text-white';
+        btnSnow.className = 'btn-senior flex-1 py-2.5 px-2 rounded-xl font-black text-base sm:text-xl flex items-center justify-center gap-1.5 bg-white text-[#3a4a5e]';
+        toolLabel.textContent = '🧹 ほうき：';
+        guideEmoji.textContent = '🧹';
+        progressBar.className = 'h-full rounded-full transition-all duration-150 bg-gradient-to-r from-[#e67e22] to-[#d9532f]';
+        progressText.className = 'text-2xl sm:text-3xl font-black text-[#c94a28]';
+      } else {
+        btnSnow.className = 'btn-senior flex-1 py-2.5 px-2 rounded-xl font-black text-base sm:text-xl flex items-center justify-center gap-1.5 bg-[#2563eb] text-white';
+        btnLeaves.className = 'btn-senior flex-1 py-2.5 px-2 rounded-xl font-black text-base sm:text-xl flex items-center justify-center gap-1.5 bg-white text-[#5c4938]';
+        toolLabel.textContent = '🪏 スコップ：';
+        guideEmoji.textContent = '🧤';
+        progressBar.className = 'h-full rounded-full transition-all duration-150 bg-gradient-to-r from-[#38bdf8] to-[#2563eb]';
+        progressText.className = 'text-2xl sm:text-3xl font-black text-[#1d4ed8]';
+      }
+    }
+
+    // 難易度（ブラシサイズ）変更
+    function setDifficulty(diff) {
+      sound.playClick();
+      state.difficulty = diff;
+
+      ['easy', 'normal', 'hard'].forEach(key => {
+        const btn = document.getElementById(`btn-diff-${key}`);
+        if (key === diff) {
+          btn.className = 'btn-senior flex-1 py-2 px-1 rounded-xl font-black text-sm sm:text-base bg-[#e67e22] text-white';
+        } else {
+          btn.className = 'btn-senior flex-1 py-2 px-1 rounded-xl font-black text-sm sm:text-base bg-[#f3ece0] text-[#4a3b2c]';
+        }
+      });
+
+      const target = DIFFICULTY_CONFIG[diff].targetPercent;
+      document.getElementById('target-text').textContent = `(目標 ${target}%)`;
+
+      // すでにその目標値以上に達していたら即クリア判定
+      if (state.progress >= target && !state.isCleared) {
+        triggerStageClear();
+      }
+    }
+
+    // 音声ON/OFF切り替え
+    function toggleSound() {
+      state.soundEnabled = !state.soundEnabled;
+      const icon = document.getElementById('sound-icon');
+      const label = document.getElementById('sound-label');
+      if (state.soundEnabled) {
+        icon.textContent = '🔊';
+        label.textContent = '音あり';
+        sound.playClick();
+      } else {
+        icon.textContent = '🔇';
+        label.textContent = '音なし';
+      }
+    }
+
+    // 現在のステージをやり直す
+    function resetCurrentStage(playClickSound = true) {
+      if (playClickSound) sound.playClick();
+
+      state.isCleared = false;
+      state.progress = 0;
+      state.clearFadeAlpha = 1.0;
+      state.particles = [];
+      coverCanvas.style.opacity = '1';
+
+      document.getElementById('clear-overlay').classList.add('hidden');
+
+      const idx = state.stageIndex[state.mode];
+      const stageInfo = STAGES[state.mode][idx];
+      document.getElementById('art-title-badge').textContent = stageInfo.title;
+
+      drawBackgroundArt(bgCtx, bgCanvas.width, bgCanvas.height, state.mode, idx);
+      populateCoverLayer();
+    }
+
+    // 次の絵（ステージ）へ進む
+    function nextStage() {
+      sound.playClick();
+      const list = STAGES[state.mode];
+      state.stageIndex[state.mode] = (state.stageIndex[state.mode] + 1) % list.length;
+      resetCurrentStage(false);
+    }
+
+    // 画面リサイズ対応（レスポンシブ）
+    function resizeCanvases() {
+      const rect = container.getBoundingClientRect();
+      const w = Math.floor(rect.width);
+      const h = Math.floor(rect.height);
+
+      if (w === 0 || h === 0) return;
+
+      bgCanvas.width = w;
+      bgCanvas.height = h;
+      coverCanvas.width = w;
+      coverCanvas.height = h;
+      fxCanvas.width = w;
+      fxCanvas.height = h;
+
+      resetCurrentStage(false);
+    }
+
+    // ウィンドウ読み込み完了後に初期化・開始
+    window.addEventListener('load', () => {
+      updateThemeUI();
+      resizeCanvases();
+      animationLoop();
+    });
+
+    // 画面回転やウィンドウサイズ変更時にも再適応
+    let resizeTimer = null;
+    window.addEventListener('resize', () => {
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(resizeCanvases, 150);
+    });
+  </script>
+</body>
+</html>
